@@ -1,0 +1,14 @@
+# requirements.txt
+
+fastmcp
+mangum
+httpx
+yfinance
+beautifulsoup4
+vaderSentiment
+newsapi-python
+duckduckgo-search
+googlesearch-python
+python-dotenv
+tavily-python
+# uvicorn is not needed for Lambda deployment

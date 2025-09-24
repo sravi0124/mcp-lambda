@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  A serverless application for company analysis using FastMCP with Docker container build
+  to resolve Windows-specific dependency issues.
+
+Globals:
+  Function:
+    Timeout: 120 # Increase timeout for potentially long-running searches
+    MemorySize: 512 # Increase memory for data processing libraries
+    Runtime: python3.13
+
+Resources:
+  CompanyAnalysisFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Zip
+      CodeUri: . # Points to the current directory
+      Handler: main.handler # The file is main.py, and the handler object is 'handler'
+      Runtime: python3.13
+      Architectures:
+        - x86_64
+      Environment:
+        Variables:
+          # IMPORTANT: Set your secret values here.
+          # For production, use AWS Secrets Manager or Parameter Store.
+          TAVILY_API_KEY: "your_tavily_api_key"
+          NEWS_API_KEY: "your_news_api_key"
+          SEC_API_USER_AGENT: "your_sec_api_user_agent"
+      Events:
+        Api:
+          Type: HttpApi # Use the simpler, cheaper HTTP API
+          Properties:
+            Path: /{proxy+} # This will forward all paths to your FastMCP app
+            Method: any
+            # Optional: Add CORS configuration
+            # Cors:
+            #   AllowMethods: "'*'"
+            #   AllowHeaders: "'*'"
+            #   AllowOrigin: "'*'"
+    Metadata:
+      # Force Docker container build to avoid Windows-specific dependencies
+      BuildMethod: python3.13
+      BuildProperties:
+        # Always use Docker container for cross-platform compatibility
+        UseContainer: true
+        # Use the official AWS SAM build image for Python 3.13
+        BuildImage: public.ecr.aws/sam/build-python3.13:latest
+        # Build arguments for Docker
+        BuildArgs:
+          # Force Linux platform
+          - "--platform=linux/amd64"
+        # Additional pip installation arguments
+        PipInstallArgs: 
+          - "--platform=linux_x86_64"
+          - "--implementation=cp"
+          - "--python-version=3.13"
+          - "--only-binary=:all:"
+          - "--upgrade"
+        # Optional: Specify requirements file
+        # RequirementsFile: requirements.txt
+        # Optional: Additional build environment variables
+        BuildEnvironment:
+          # Ensure we're building for Lambda Linux environment
+          - Name: LAMBDA_BUILD
+            Value: "true"
+          - Name: PIP_PLATFORM
+            Value: "linux_x86_64"
+          - Name: PIP_IMPLEMENTATION
+            Value: "cp"
+          - Name: PIP_PYTHON_VERSION
+            Value: "3.13"
+        manifest: requirements.txt
+  # Optional: Add a custom domain (uncomment if needed)
+  # ApiDomainName:
+  #   Type: AWS::ApiGatewayV2::DomainName
+  #   Properties:
+  #     DomainName: your-api-domain.com
+  #     DomainNameConfigurations:
+  #       - SecurityPolicy: TLS_1_2
+  #         EndpointType: REGIONAL
+  #         CertificateArn: !Ref SSLCertificate
+
+  # Optional: CloudWatch Log Group for better log management
+  CompanyAnalysisFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${CompanyAnalysisFunction}'
+      RetentionInDays: 14
+
+Outputs:
+  # API Gateway endpoint URL
+  ApiUrl:
+    Description: "API Gateway endpoint URL for Company Analysis API"
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/"
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiUrl"
+
+  # Function ARN
+  CompanyAnalysisFunctionArn:
+    Description: "Company Analysis Lambda Function ARN"
+    Value: !GetAtt CompanyAnalysisFunction.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-FunctionArn"
+
+  # Function Name
+  CompanyAnalysisFunctionName:
+    Description: "Company Analysis Lambda Function Name"
+    Value: !Ref CompanyAnalysisFunction
+    Export:
+      Name: !Sub "${AWS::StackName}-FunctionName"
+
+# Optional: Parameters for different environments
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Environment name
+
+# Optional: Conditions for different environments
+Conditions:
+  IsProduction: !Equals [!Ref Environment, prod]
+
+# Optional: Transform for environment-specific configurations
+# You can use this to adjust memory, timeout, etc. based on environment
